@@ -1,0 +1,15 @@
+# Старый проект — не публикуем
+crate6/
+
+# Python
+__pycache__/
+*.pyc
+
+# OpenSCAD / CAD промежуточные файлы
+*.stl
+*.csg
+*.amf
+
+# ОС
+Thumbs.db
+.DS_Store
