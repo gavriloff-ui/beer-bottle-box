@@ -1,5 +1,9 @@
 // OpenSCAD 3D-модель разборного ящика для бутылок (БЕЗ КРЫШКИ — открытый верх)
 // Рендеринг: F5 (предпросмотр), F6 (рендер), экспорт STL/DXF
+//
+// Система координат сборки: начало — нижний левый передний угол ящика.
+//   X = 0..326 (длина), Y = 0..230 (ширина), Z = 0..289 (высота)
+// Стенки садятся В ПАЗЫ дна (глубина 4 мм), высота стенки 284 мм.
 
 // ============================================================
 // ПАРАМЕТРЫ (меняйте здесь)
@@ -11,245 +15,284 @@ bottle_h = 265;     // высота бутылки, мм
 neck_d = 27;        // диаметр горлышка (бугель), мм
 
 // Компоновка
-cols = 2;           // бутылок по ширине
-rows = 3;           // бутылок по длине
+cols = 2;           // бутылок по ширине (Y)
+rows = 3;           // бутылок по длине (X)
 
 // Материал
 ply = 9;            // толщина фанеры, мм
-ply_gap = 0.2;      // технологический зазор при сборке, мм
+ply_gap = 0.2;      // технологический зазор в пазах, мм
+sw = ply + ply_gap; // ширина паза = 9.2 мм
 
 // Вентиляция
 vent_d_wall = 12;   // диаметр отверстий в стенках, мм
 vent_d_bottom = 10; // диаметр отверстий в дне, мм
 
-// Minifix (экцентриковые зажимки)
-minifix_d = 15;     // диаметр втулки, мм
-minifix_depth = 12; // глубина втулки, мм
-minifix_from_edge = 18; // отступ от края до центра втулки, мм
+// Minifix (экцентриковые зажимки) — только к дну
+minifix_d = 15;         // диаметр втулки (камня), мм
+minifix_depth = 12;     // глубина втулки, мм
+minifix_from_edge = 18; // отступ от края до центра, мм
+dowel_d = 8;            // диаметр дюбеля, мм
+dowel_depth = 20;       // глубина дюбеля в торце стенки, мм
 
-// Пазы под дно
-groove_w = ply;     // ширина паза = толщина фанеры
+// Пазы
 groove_d = 4;       // глубина паза, мм
 
 // ============================================================
 // ВЫЧИСЛЯЕМЫЕ РАЗМЕРЫ
 // ============================================================
 
-// Межосевые расстояния
-pitch = bottle_d + 3;  // 96 мм
+// Межосевые расстояния (бутылка + зазор)
+pitch = bottle_d + 3;            // 96 мм
+margin = 10;                     // зазор от стенки до крайней бутылки
 
 // Внутренние размеры
-inner_w = cols * pitch + 20;  // 212 мм
-inner_l = rows * pitch + 20;  // 308 мм
-inner_h = bottle_h + 15;      // 280 мм (зазор 15 мм сверху)
+inner_w = cols * pitch + 2*margin;  // 212 мм
+inner_l = rows * pitch + 2*margin;  // 308 мм
+inner_h = bottle_h + 15;            // 280 мм (зазор 15 мм сверху)
 
 // Внешние размеры (крышки нет — только дно)
-outer_w = inner_w + 2*ply;    // 230 мм
-outer_l = inner_l + 2*ply;    // 326 мм
-outer_h = inner_h + ply;      // 289 мм
+outer_w = inner_w + 2*ply;   // 230 мм
+outer_l = inner_l + 2*ply;   // 326 мм
+wall_h = inner_h + groove_d; // 284 мм — стенка стоит в пазу дна на 4 мм
+outer_h = ply - groove_d + wall_h; // 289 мм
 
-// Перегородки (длина = внутренний габарит, чтобы достать до стенок)
-long_part_h = inner_h - ply;  // 271 мм (ниже кромки стенок на 9 мм)
-long_part_l = inner_l;        // 308 мм (от торца до торца между короткими стенками)
-cross_part_h = inner_h - ply; // 271 мм
-cross_part_w = inner_w;       // 212 мм (между длинными стенками)
+// Перегородки (стоят на верхней грани дна, Z = ply)
+// Длина = внутренний габарит + 2 глубины паза: концы ЗАХОДЯТ в пазы стенок
+div_h = inner_h - ply;                    // 271 мм — на 9 мм ниже кромки стенок
+long_div_l = inner_l + 2*groove_d;         // 316 мм (захват по 4 мм в каждую короткую стенку)
+cross_div_w = inner_w + 2*groove_d;        // 220 мм (захват по 4 мм в каждую длинную стенку)
+div_x0 = ply - groove_d;                   // 5 — глоб. X левого торца продольной перегородки
+div_y0 = ply - groove_d;                   // 5 — глоб. Y торца поперечной перегородки
+
+// Эпсилон для реза по Z — ТОЛЬКО двоичноточные значения (0.5, 1.0),
+// иначе 0.1 даёт погрешность 1e-14 мм и полупазы не смыкаются.
+eps_z = 0.5;
+
+// Монтажный зазор в встречном полупазе: детали НЕ соприкасаются в модели,
+// иначе CGAL оставляет внутреннюю грань и результат не является 2-manifold.
+// В реальности зазор 0.1 мм обеспечивает сборку без подгонки.
+lap_gap = 0.1;
+
+// Центры ячеек (глобальные координаты)
+cell_x = [for (r = [0:rows-1]) ply + margin + r*pitch + pitch/2];  // 67, 163, 259
+cell_y = [for (c = [0:cols-1]) ply + margin + c*pitch + pitch/2];  // 67, 163
+
+// Левый край поперечных перегородок (границы ячеек по X)
+cross_t = [for (r = [1:rows-1]) ply + margin + r*pitch - ply/2];   // 110.5, 206.5
+
+// Центр продольной перегородки по Y (левый край)
+long_y = outer_w/2 - ply/2;                                        // 110.5
+
+// Отверстие под горлышко
+hole_d = bottle_d + 4;                                             // 97 мм
+hole_z = div_h - hole_d/2 - 12;                                    // 210.5 мм (от низа перегородки)
+
+// Локальные координаты внутри перегородок (глоб. минус смещение установки)
+hole_x = [for (x = cell_x) x - div_x0];                            // 62, 158, 254
+hole_y = [for (y = cell_y) y - div_y0];                            // 62, 158
+slot_x = [for (cx = cross_t) cx - div_x0];                         // 105.5, 201.5
+slot_y = long_y - div_y0;                                          // 105.5
+
+// Позиции крепежа (ГЛОБАЛЬНЫЕ координаты)
+// 4 позиции на длинную стенку — симметрично и ВНЕ пазов перегородок
+// (пазы перегородок: X 110.4..119.6 и 206.4..215.6)
+dx = [ply + minifix_from_edge,                 // 27
+      ply + minifix_from_edge + 58,            // 85
+      outer_l - ply - minifix_from_edge - 58,  // 241
+      outer_l - ply - minifix_from_edge];      // 299
+dy = [ply + inner_w/4, ply + 3*inner_w/4];     // 62, 168
+
+// Глубина втулки Minifix: не может превышать толщину плиты
+cam_depth = min(minifix_depth, ply);
+
+// ---- ПРОВЕРКА: помещается ли фурнитура Minifix ----
+// 1) камень Ø15 в дне: нужна толщина >= 12 мм
+// 2) камень не должен выходить за край дна: центр камня стоит на оси
+//    стенки на расстоянии ply/2 = 4.5 мм от края, а нужно >= 7.5 мм
+// 3) дюбель Ø8 в торце стенки: нужно >= 2 мм стенки с каждой стороны
+cam_depth_ok   = (ply >= minifix_depth);
+cam_edge_ok    = (ply/2 >= minifix_d/2);
+dowel_fit_ok   = (ply >= dowel_d + 2);
+minifix_ok     = cam_depth_ok && cam_edge_ok && dowel_fit_ok;
 
 // ============================================================
 // МОДУЛИ
 // ============================================================
 
-// Втулка Minifix в стенке (flip=false — вниз, под дно)
-module minifix_socket(pos_x, pos_y, flip=false) {
-    translate([pos_x, pos_y, flip ? 0 : ply - minifix_depth])
-        cylinder(d=minifix_d, h=minifix_depth, $fn=24);
-}
-
-// Дюбель в дне
+// Дюбель Minifix: вертикальное отв. Ø8 в НИЖНЕМ торце стенки, вверх
 module dowel_hole(pos_x, pos_y) {
-    translate([pos_x, pos_y, 0])
-        cylinder(d=8, h=ply, $fn=24);
+    translate([pos_x, pos_y, -0.1])
+        cylinder(d=dowel_d, h=dowel_depth + 0.1, $fn=24);
 }
 
-// Вентиляционное отверстие
-module vent_hole(pos_x, pos_y, d=vent_d_wall, h=ply) {
-    translate([pos_x, pos_y, 0])
-        cylinder(d=d, h=h, $fn=24);
+// Втулка (камень) Minifix: вертикальное отв. Ø15 сверху в дно
+module cam_hole(pos_x, pos_y) {
+    translate([pos_x, pos_y, ply - cam_depth])
+        cylinder(d=minifix_d, h=cam_depth + 0.1, $fn=24);
+}
+
+// Вентиляция сквозь дно
+module vent_hole(pos_x, pos_y, d=vent_d_bottom) {
+    translate([pos_x, pos_y, -0.1])
+        cylinder(d=d, h=ply + 0.2, $fn=24);
 }
 
 // ============================================================
-// ДЕТАЛИ
+// 1. ДНО — 326 × 230 × 9, пазы по периметру сверху (глубина 4)
 // ============================================================
-
-// 1. ДНО (1 шт.)
 module bottom_part() {
     difference() {
-        // Основная плита
-        translate([-ply/2, -ply/2, 0])
-            cube([outer_l, outer_w, ply]);
-        
-        // Пазы под стенки (внутренний контур)
-        translate([ply - groove_d, ply, 0])
-            cube([inner_l, groove_w, ply]);
-        translate([ply - groove_d, ply + inner_w + groove_w, 0])
-            cube([inner_l, groove_w, ply]);
-        translate([ply, ply - groove_d, 0])
-            cube([groove_w, inner_w, ply]);
-        translate([ply + inner_l + groove_w, ply - groove_d, 0])
-            cube([groove_w, inner_w, ply]);
-        
-        // Отверстия для дюбелей Minifix
-        // 4 дюбеля на каждую длинную стенку = 8 шт.
-        for (i = [0:1], j = [0:3]) {
-            x = ply + groove_w + minifix_from_edge + j * (inner_l - 2*minifix_from_edge) / 3;
-            y = i * (inner_w + 2*groove_w + ply);
-            dowel_hole(x, y);
+        cube([outer_l, outer_w, ply]);
+
+        // Паз под ДЛИННУЮ стенку 1 (Y 0..9) — по всей длине
+        translate([-0.1, 0, ply - groove_d])
+            cube([outer_l + 0.2, ply, groove_d + 0.1]);
+        // Паз под ДЛИННУЮ стенку 2 (Y 221..230)
+        translate([-0.1, outer_w - ply, ply - groove_d])
+            cube([outer_l + 0.2, ply, groove_d + 0.1]);
+        // Паз под КОРОТКУЮ стенку 1 (X 0..9, между длинными)
+        translate([0, ply - 0.1, ply - groove_d])
+            cube([ply, inner_w + 0.2, groove_d + 0.1]);
+        // Паз под КОРОТКУЮ стенку 2 (X 317..326)
+        translate([outer_l - ply, ply - 0.1, ply - groove_d])
+            cube([ply, inner_w + 0.2, groove_d + 0.1]);
+
+        // Втулки Minifix (камни) — 12 шт., под каждую стенку
+        if (minifix_ok) for (x = dx) {
+            cam_hole(x, ply/2);            // длинная стенка 1
+            cam_hole(x, outer_w - ply/2);  // длинная стенка 2
         }
-        // 2 дюбеля на каждую короткую стенку = 4 шт.
-        for (i = [0:1], j = [0:1]) {
-            x = i * (inner_l + 2*groove_w + ply);
-            y = ply + groove_w + minifix_from_edge + j * (inner_w - 2*minifix_from_edge);
-            dowel_hole(x, y);
+        if (minifix_ok) for (y = dy) {
+            cam_hole(ply/2, y);            // короткая стенка 1
+            cam_hole(outer_l - ply/2, y);  // короткая стенка 2
         }
-        
-        // Вентиляция дна (6 отверстий под бутылки)
-        for (c = [0:cols-1], r = [0:rows-1]) {
-            vx = ply + 10 + c * pitch + pitch/2;
-            vy = ply + 10 + r * pitch + pitch/2;
-            vent_hole(vx, vy, vent_d_bottom, ply);
-        }
+
+        // Вентиляция дна — 6 отверстий под бутылками
+        for (x = cell_x, y = cell_y) vent_hole(x, y);
     }
 }
 
-// 2. ДЛИННАЯ БОКОВАЯ СТЕНКА (2 шт.)
+// ============================================================
+// 2. ДЛИННАЯ СТЕНКА — 326 × 284 × 9 (высота с учётом паза)
+//    Локальные координаты: X 0..326, Y 0..9, Z 0..284
+//    Пазы под поперечные перегородки — ВЕРТИКАЛЬНЫЕ, с внутренней грани Y=9
+// ============================================================
 module long_wall() {
     difference() {
-        translate([-ply/2, 0, ply])
-            cube([outer_l, ply, inner_h]);
-        
-        // Пазы под продольную перегородку (по центру высоты)
-        pg_y = (inner_h - cross_part_h) / 2;
-        translate([ply - groove_d, -ply/2, ply + pg_y])
-            cube([inner_l, ply, groove_d]);
-        
-        // Втулки Minifix для дна (4 шт.) — внизу
-        for (j = [0:3]) {
-            x = ply + groove_w + minifix_from_edge + j * (inner_l - 2*minifix_from_edge) / 3;
-            minifix_socket(x, ply/2, false);
-        }
-        
-        // Вентиляция: 6 отверстий в 2 ряда по 3
-        for (r = [0:1], c = [0:2]) {
-            vx = ply + groove_w + 30 + c * 80;
-            vy = ply/2;
-            vz = 50 + r * 100;
-            translate([vx, vy, vz])
-                cylinder(d=vent_d_wall, h=ply, $fn=24);
-        }
+        cube([outer_l, ply, wall_h]);
+
+        // Вертикальные пазы под поперечные перегородки (глубина 4 с Y=9)
+        // Перегородки стоят на дне (глоб. Z=9) -> лок. Z = 9 - 5 = 4
+        for (cx = cross_t)
+            translate([cx - ply_gap/2, ply - groove_d, groove_d])
+                cube([sw, groove_d + 0.1, div_h]);
+
+        // Дюбели Minifix — 4 шт., в нижний торец, вверх (глоб. Z 5..25)
+        if (dowel_fit_ok) for (x = dx) dowel_hole(x, ply/2);
+
+        // Вентиляция: 6 отверстий Ø12 сквозь толщину (глоб. Z 50 и 150)
+        for (z = [50 - (ply - groove_d), 150 - (ply - groove_d)],
+             x = [cell_x[0], cell_x[1], cell_x[2]])
+            translate([x, -0.1, z])
+                rotate([-90, 0, 0])
+                    cylinder(d=vent_d_wall, h=ply + 0.2, $fn=24);
     }
 }
 
-// 3. КОРОТКАЯ БОКОВАЯ СТЕНКА (2 шт.)
+// ============================================================
+// 3. КОРОТКАЯ СТЕНКА — 212 × 284 × 9
+//    Локальные координаты: X 0..9, Y 0..212, Z 0..284
+//    Паз под продольную перегородку — ВЕРТИКАЛЬНЫЙ, с внутренней грани X=9
+// ============================================================
 module short_wall() {
     difference() {
-        translate([0, -ply/2, ply])
-            cube([ply, outer_w, inner_h]);
-        
-        // Пазы под поперечные перегородки
-        pg_y = (inner_h - cross_part_h) / 2;
-        translate([-ply/2, ply - groove_d, ply + pg_y])
-            cube([ply, inner_w, groove_d]);
-        
-        // Втулки Minifix для дна (2 шт.)
-        for (j = [0:1]) {
-            y = ply + groove_w + minifix_from_edge + j * (inner_w - 2*minifix_from_edge);
-            minifix_socket(ply/2, y, false);
-        }
-        
-        // Вентиляция: 4 отверстия в 2 ряда по 2
-        for (r = [0:1], c = [0:1]) {
-            vx = ply/2;
-            vy = ply + groove_w + 30 + c * 60;
-            vz = 50 + r * 100;
-            translate([vx, vy, vz])
-                cylinder(d=vent_d_wall, h=ply, $fn=24);
-        }
+        cube([ply, inner_w, wall_h]);
+
+        // Вертикальный паз под продольную перегородку (глубина 4 с X=9)
+        // Глоб. паз 110.4..119.6 -> лок. (стенка сдвинута на ply=9): 101.4..110.6
+        translate([ply - groove_d, long_y - ply - ply_gap/2, groove_d])
+            cube([groove_d + 0.1, sw, div_h]);
+
+        // Дюбели Minifix — 2 шт., в нижний торец, вверх
+        if (dowel_fit_ok) for (y = dy) dowel_hole(ply/2, y - ply);
+
+        // Вентиляция: 4 отверстия Ø12 сквозь толщину
+        for (z = [50 - (ply - groove_d), 150 - (ply - groove_d)], y = dy)
+            translate([-0.1, y - ply, z])
+                rotate([0, 90, 0])
+                    cylinder(d=vent_d_wall, h=ply + 0.2, $fn=24);
     }
 }
 
-// 4. ПРОДОЛЬНАЯ ПЕРЕГОРОДКА (1 шт.) — центральная, разделяет 2 ряда
+// ============================================================
+// 4. ПРОДОЛЬНАЯ ПЕРЕГОРОДКА — 308 × 9 × 271
+//    Локальные координаты: X 0..308, Y 0..9, Z 0..271
+//    Полупазы под поперечные — СВЕРХУ вниз на половину высоты
+// ============================================================
 module long_divider() {
     difference() {
-        // Высота = inner_h - ply, длина = inner_l - 2*ply
-        translate([ply, (outer_w - ply)/2, ply])
-            cube([long_part_l, ply, long_part_h]);
-        
-        // Отверстия под бутылки (3 шт. в ряд) — в верхней части перегородки
-        hole_d = bottle_d + 4; // зазор 2 мм с каждой стороны
-        hz = long_part_h - (hole_d/2) - 12; // центр отв. ниже кромки на 12 мм + радиус
-        for (r = [0:rows-1]) {
-            hx = ply + 10 + r * pitch + pitch/2;
-            hy = ply/2;
-            translate([hx, hy, hz])
-                cylinder(d=hole_d, h=ply + 2, $fn=48);
-        }
-        
-        // Пазы под поперечные перегородки (2 шт.)
-        for (c = [0:1]) {
-            cx = ply + 10 + (c+0.5) * pitch + pitch/2 - ply/2;
-            translate([cx, -ply/2, 0])
-                cube([ply, ply + 2, long_part_h]);
-        }
+        cube([long_div_l, ply, div_h]);
+
+        // Отверстия под горлышки бутылок — 3 шт., СКВОЗНЫЕ
+        for (x = hole_x)
+            translate([x, -0.1, hole_z])
+                rotate([-90, 0, 0])
+                    cylinder(d=hole_d, h=ply + 0.2, $fn=48);
+
+        // Полупазы под поперечные перегородки: СВЕРХУ до середины минус зазор.
+        for (sx = slot_x)
+            translate([sx - ply_gap/2, -0.5, div_h/2 - lap_gap/2])
+                cube([sw, ply + 1, div_h/2 + eps_z]);
     }
 }
 
-// 5. ПОПЕРЕЧНАЯ ПЕРЕГОРОДКА (2 шт.) — делят длину на 3 секции
+// ============================================================
+// 5. ПОПЕРЕЧНАЯ ПЕРЕГОРОДКА — 9 × 212 × 271
+//    Локальные координаты: X 0..9, Y 0..212, Z 0..271
+//    Полупаз под продольную — СНИЗУ вверх на половину высоты
+// ============================================================
 module cross_divider() {
     difference() {
-        translate([ply, ply, ply])
-            cube([ply, cross_part_w, cross_part_h]);
-        
-        // Отверстия под бутылки (2 шт.) — в верхней части перегородки
-        hole_d = bottle_d + 4;
-        hz = cross_part_h - (hole_d/2) - 12;
-        for (c = [0:cols-1]) {
-            hx = ply/2;
-            hy = ply + 10 + c * pitch + pitch/2;
-            translate([hx, hy, hz])
-                cylinder(d=hole_d, h=ply + 2, $fn=48);
-        }
-        
-        // Паз под продольную перегородку (в центре)
-        translate([-ply/2, cross_part_w/2 - ply/2, 0])
-            cube([ply*2, ply, cross_part_h]);
+        cube([ply, cross_div_w, div_h]);
+
+        // Отверстия под горлышки бутылок — 2 шт. в верхней части
+        for (y = hole_y)
+            translate([-0.1, y, hole_z])
+                rotate([0, 90, 0])
+                    cylinder(d=hole_d, h=ply + 0.2, $fn=48);
+
+        // Полупаз под продольную перегородку: СНИЗУ до середины плюс зазор.
+        translate([-0.5, slot_y - ply_gap/2, -eps_z])
+            cube([ply + 1, sw, div_h/2 + lap_gap/2 + eps_z]);
     }
 }
 
 // ============================================================
-// СБОРКА ДЛЯ ПРОСМОТРА
+// СБОРКА
 // ============================================================
-
 module assembled_correct() {
+    // Дно
     bottom_part();
-    
-    // Стенки
-    long_wall();                                  // X=0 (по длине)
-    translate([0, outer_w - ply, 0]) long_wall(); // противоположная
-    short_wall();                                 // Y=0 (по ширине)
-    translate([outer_l - ply, 0, 0]) short_wall();
-    
-    // Продольная перегородка: по центру ширины
-    translate([ply, (outer_w - ply)/2, ply]) long_divider();
-    
-    // Поперечные перегородки: на 1/3 и 2/3 длины
-    translate([ply + pitch, ply, ply]) cross_divider();
-    translate([ply + 2*pitch, ply, ply]) cross_divider();
+
+    // Длинные стенки — стоят в пазу дна (Z = ply - groove_d = 5)
+    translate([0, 0, ply - groove_d]) long_wall();
+    translate([0, outer_w, ply - groove_d]) mirror([0, 1, 0]) long_wall();
+
+    // Короткие стенки — между длинными, 212 в свету
+    translate([0, ply, ply - groove_d]) short_wall();
+    translate([outer_l, ply, ply - groove_d]) mirror([1, 0, 0]) short_wall();
+
+    // Продольная перегородка — по центру ширины, концы в пазах коротких стенок
+    translate([div_x0, long_y, ply]) long_divider();
+
+    // Поперечные перегородки — на границах ячеек, концы в пазах длинных стенок
+    for (cx = cross_t) translate([cx, div_y0, ply]) cross_divider();
 }
 
 // ============================================================
 // ЭКСПОРТ ДЕТАЛЕЙ ДЛЯ ЧПУ (DXF — 2D контуры)
 // ============================================================
 
-// Раскомментируйте нужную деталь для экспорта:
 // projection(cut=false) bottom_part();
 // projection(cut=false) long_wall();
 // projection(cut=false) short_wall();
@@ -262,9 +305,34 @@ module assembled_correct() {
 
 color("burlywood") assembled_correct();
 
-// Габариты в консоли:
+// ---- Контроль параметров ----
 echo("ВНЕШНИЕ ГАБАРИТЫ (ДxШxВ):", outer_l, "x", outer_w, "x", outer_h);
 echo("ВНУТРЕННИЕ ГАБАРИТЫ:", inner_l, "x", inner_w, "x", inner_h);
-echo("ПЕРЕГОРОДКИ: продольная", long_part_l, "x", long_part_h, "| поперечные", cross_part_w, "x", cross_part_h);
-echo("КРЕПЁЖ Minifix: 12 компл. (8 длинные + 4 короткие стенки), только дно");
-echo("МАССА ФАНЕРЫ (примерно):", (outer_l*outer_w + outer_l*inner_h*2 + outer_w*inner_h*2 + long_part_l*long_part_h + 2*cross_part_w*cross_part_h) * ply / 1e9 * 680, "кг");
+echo("ВЫСОТА СТЕНКИ (с пазом):", wall_h, "| высота перегородки:", div_h);
+echo("ЦЕНТРЫ ЯЧЕЕК X:", cell_x, "| Y:", cell_y);
+echo("ПОПЕРЕЧНЫЕ ПЕРЕГОРОДКИ X:", cross_t, "| ПРОДОЛЬНАЯ Y:", long_y);
+echo("ОТВЕРСТИЯ ПОД БУТЫЛКИ: Ø", hole_d, "на высоте", hole_z, "от низа перегородки");
+echo("КРЕПЁЖ: 12 компл. Minifix — камень Ø", minifix_d, "x", cam_depth,
+     "в дне, дюбель Ø", dowel_d, "x", dowel_depth, "в торце стенки");
+
+// Предупреждение о соответствии фанеры и фурнитуры
+if (!cam_depth_ok)
+    echo("!!! ВНИМАНИЕ: толщина фанеры", ply, "мм < глубины втулки Minifix",
+         minifix_depth, "мм — камень будет сквозным. Нужно >= 12 мм");
+if (!cam_edge_ok)
+    echo("!!! ВНИМАНИЕ: центр камня Ø", minifix_d, "стоит на", ply/2,
+         "мм от края дна, а нужно >=", minifix_d/2, "мм — камень прорежет край");
+if (!dowel_fit_ok)
+    echo("!!! ВНИМАНИЕ: дюбель Ø", dowel_d, "в торце стенки", ply,
+         "мм оставляет только", (ply - dowel_d)/2, "мм стенки — минимум 2 мм");
+if (!minifix_ok)
+    echo("!!! ВЫВОД: крепёж Minifix НЕ ПРИМЕНИМ при толщине", ply,
+         "мм. См. README, раздел 'Крепёж'.");
+
+// Масса фанеры (площади деталей x толщина x плотность)
+echo("МАССА ФАНЕРЫ (без отверстий):",
+    (outer_l*outer_w
+     + 2*outer_l*wall_h
+     + 2*inner_w*wall_h
+     + long_div_l*div_h
+     + 2*cross_div_w*div_h) * ply / 1e9 * 680, "кг");
